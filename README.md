@@ -1,53 +1,75 @@
 # Undervisited Radar — Rank the Next Roblox Breakout
 
-[![make.fun bounty](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
-[![rank](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/Faldyreza/makefun-undervisited-radar-roblox/rank.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
-[![reward](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/Faldyreza/makefun-undervisited-radar-roblox/reward.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
+[![make.fun bounty](https://img.shields.io/badge/make.fun-bounty-7c3aed)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
+[![Python 3.13](https://img.shields.io/badge/python-3.13-blue)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A Python forecaster for the [make.fun "Undervisited Radar" bounty](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4): given one snapshot of Roblox games, it ranks the under-25,000-visit games most likely to pass 100,000 visits within 30 days.
+Entry for the make.fun bounty
+[Undervisited Radar: Rank the Next Roblox Breakout](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
+($500 USDC, escrow funded). `main.py` reads one Roblox game snapshot from
+`/input/<id>.in` and writes a ranked shortlist (max 10 ids) of games under
+25,000 visits most likely to pass 100,000 visits within 30 days to
+`/output/<id>.out`.
 
-## How it works
+## Approach
 
-`main.py` (Python 3.13, stdlib only, no network, deterministic) reads a snapshot from `/input/<id>.in` and writes `{"ranked": [...]}` — at most 10 game ids — to `/output/<id>.out`.
+A small logistic regression fitted on the 12 public practice snapshots
+(2,325 eligible games, 68 breakouts). Per-game features:
 
-The ranking is a small logistic model fitted on the bouty's 12 public practice snapshots:
+- **Spike-cleaned log-linear growth slope** over the days since release,
+  shrunk by active-day count and capped at ±0.14/day. A day that jumps
+  >3× over the previous day and then fades is replaced by the previous
+  day's value; a jump from zero is a launch, not a spike. Capping matters:
+  uncapped launch slopes (0→huge in a few days) otherwise drown the
+  signal, and no breakout in practice ever had a single-day jump >3×.
+- **Recent level** (log mean of the last 3 cleaned daily counts) and
+  **log runway** to 100k visits at the current rate.
+- **Favorites share, session length, game age**, a jump>3 flag,
+  sustained-days, day-to-day consistency, and a young-launch flag.
 
-- **Spike cleaning first.** A day that jumps to more than 3× the previous day and is not sustained the next day is a one-day spike that fades — it is replaced by the previous day's value so it cannot inflate the growth slope.
-- **Sustained growth, not last-day level.** A log-linear growth slope over the active days since release, shrunk toward zero when only a few days of history exist (a 2-day slope is mostly noise), plus the recent daily level, the headroom to 100k, the favorites share, session length, game age, a big-jump flag and consistency features.
-- **Adaptive thresholds by week type.** The platform drift (median recent-week / prior-week ratio over all games) tells quiet weeks from normal and viral ones: up to 10 picks in viral weeks, 6 in normal weeks, 3 in quiet weeks. When drift falls below 0.905 the week is slower and weaker than any quiet practice week, so the answer is the empty list — the only way to pass a no-breakout week.
+The **platform drift** (median recent-7/prior-7 growth across the whole
+snapshot) sets the week-type band, since breakout counts and the right
+list length depend on it: drift < 0.905 → output `[]` (no-breakout week);
+≥ 1.12 → viral, up to 10 picks at p ≥ 0.05; ≥ 0.98 → normal, up to 6 at
+p ≥ 0.10; otherwise quiet, up to 3 at p ≥ 0.15. Short lists beat long
+noisy ones: a wrong pick pushes true breakouts down and inflates the
+score denominator when the list outruns the breakout count.
 
-## Run it
+Leave-one-snapshot-out cross-validation on the practice set: 8.41/12.
 
-```sh
-python3 main.py            # reads /input/*.in, writes /output/*.out
-```
+## Dev scores (official kit checker)
 
-For local testing, point it elsewhere without touching the defaults:
-
-```sh
-MAKEFUN_INPUT_DIR=./in MAKEFUN_OUTPUT_DIR=./out python3 main.py
-```
-
-## Dev results (kit checker, 13 public examples)
-
-| example | score | bar | |
+| Example | Score | Bar | Result |
 | --- | --- | --- | --- |
 | ex1 (brief) | 1.0000 | 1.0 | pass |
-| p01 (quiet) | 0.2346 | 0.4 | fail |
-| p02 (quiet) | 0.7039 | 0.4 | pass |
-| p03 (quiet) | 0.7654 | 0.4 | pass |
-| p04 (normal) | 0.4539 | 0.4 | pass |
+| p01 (quiet) | 0.2961 | 0.4 | fail |
+| p02 (quiet) | 0.7654 | 0.4 | pass |
+| p03 (quiet) | 0.5307 | 0.4 | pass |
+| p04 (normal) | 0.4329 | 0.4 | pass |
 | p05 (normal) | 0.4539 | 0.4 | pass |
-| p06 (normal) | 0.6286 | 0.4 | pass |
-| p07 (viral) | 0.5716 | 0.4 | pass |
-| p08 (viral) | 0.9364 | 0.4 | pass |
-| p09 (viral) | 0.7606 | 0.4 | pass |
+| p06 (normal) | 0.5857 | 0.4 | pass |
+| p07 (viral) | 0.7799 | 0.4 | pass |
+| p08 (viral) | 0.9266 | 0.4 | pass |
+| p09 (viral) | 0.7728 | 0.4 | pass |
 | p10 (no breakout) | 1.0000 | 0.4 | pass |
 | p11 (no breakout) | 1.0000 | 0.4 | pass |
 | p12 (no breakout) | 1.0000 | 0.4 | pass |
 
-12 of 13 dev examples pass. Deterministic (two runs byte-identical) and fast: 0.05–0.12 s per snapshot against the 2 s cap. p01 is the known weak spot: a quiet week with only 2 breakouts, one of them a 3-day-old launch whose daily visits were already declining at the snapshot — no usable signal in the data for it.
+**Total: 9.54 / 13 — 12 of 13 pass.**
 
-## License
+p01 is the known structural miss: a quiet week with only 2 breakouts, one
+a 3-day-old launch already declining at snapshot time (no usable signal).
+All three no-breakout weeks return `[]` exactly as required.
 
-MIT
+## Verification
+
+- Determinism: 2 runs byte-identical on all 13 examples.
+- Timing: 0.04–0.05 s per snapshot (cap 2 s, including interpreter start);
+  a synthetic 340-game snapshot takes 0.004 s.
+- Edge cases: a game at exactly 25,000 visits is never picked (24,999 is);
+  all-zero daily history and 1-day-old launches are handled; output is
+  always ≤ 10 unique eligible ids; the brief example (7 daily counts, no
+  creator) returns `["g114"]`.
+- `/output` is never deleted by the program; it only writes files into it.
+
+Python 3.13, stdlib only, no network, no randomness.
