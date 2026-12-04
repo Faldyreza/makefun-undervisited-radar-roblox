@@ -16,8 +16,10 @@ snapshots (2,325 eligible games, 68 breakouts). Features per game:
   * log runway: log1p((100_000 - visits) / recent daily level).
   * favorites share, log session length, log game age.
   * jump>3 flag: any raw day more than 3x the previous (nonzero) day.
-  * sustained days: days in the last 7 at >= half the week's max.
-  * consistency: fraction of up-days since release.
+  * sustained share: fraction of the game's ACTIVE days in the last 7
+    at >= half the week's max (pre-launch zeros do not count as
+    unsustained days; a fraction, not a count, so it is not confounded
+    with how many days the game has been alive).
   * young flag: released within the last 4 days.
 
 The platform drift (median recent7/prior7 growth over all games in the
@@ -43,20 +45,19 @@ import sys
 
 # Logistic weights fitted on the 12 practice snapshots (see README).
 # Feature order: slope, level, log_runway, fav_share, log_session,
-# log_age, jump_flag, sustained_days, consistency, young_flag.
+# log_age, jump_flag, sustained_share, young_flag.
 WEIGHTS = (
-    1.495000677966734,
-    0.918788960645303,
-    -0.9143109121843463,
-    0.341704718237715,
-    0.5661521029270182,
-    0.15641643045700993,
-    -2.202045009730554,
-    -0.5570268136406228,
-    -0.4802668536478849,
-    -0.10836272784621905,
+    1.1900352243376007,
+    0.8850045282160782,
+    -0.9014598956424198,
+    0.3415696099943866,
+    0.5265236187952079,
+    -0.07068416292249902,
+    -2.03294333392727,
+    -0.2979793102685184,
+    0.062477160817033535,
 )
-BIAS = -6.111729991215163
+BIAS = -6.043329228154809
 MEANS = (
     0.009561862914927239,
     4.694252092348978,
@@ -65,8 +66,7 @@ MEANS = (
     2.4598924767869943,
     3.5727746340272803,
     0.10365591397849462,
-    5.446451612903226,
-    0.5081731780764053,
+    0.8624393241167446,
     0.12731182795698925,
 )
 STDS = (
@@ -77,8 +77,7 @@ STDS = (
     0.620091331437786,
     1.5817431155028097,
     0.3048136569705744,
-    2.0857512739276634,
-    0.19863513105488567,
+    0.25295411061177114,
     0.33332195610135823,
 )
 
@@ -103,7 +102,7 @@ def clean_daily(daily):
 
 
 def game_features(game):
-    """Return the 10 model features for one game, or None if the
+    """Return the 9 model features for one game, or None if the
     game carries no usable daily history."""
     daily = game.get("daily_visits") or []
     if not daily:
@@ -144,22 +143,21 @@ def game_features(game):
             jump = 1.0
             break
 
-    last7 = cleaned[-7:]
-    week_max = max(last7) if last7 else 0
+    # Sustained share: fraction of the game's ACTIVE days in the last 7
+    # at >= half the week's max. Measured over active days only, so a
+    # young launch is not scored as "unsustained" for days before it
+    # existed (pre-launch zeros are not unsustained days); as a fraction
+    # it is not confounded with how many days the game has been alive.
+    # The old count-over-raw-last-7 version let a 4-day launch with a
+    # fading burst (p03 g70381) outrank smooth multi-week growers,
+    # because the fitted negative weight rewarded its low count.
+    window = cleaned[-min(7, active):]
+    week_max = max(window) if window else 0
     sustained = (
-        sum(1 for v in last7 if v >= 0.5 * max(week_max, 1))
-        if week_max > 0
-        else 0
+        sum(1 for v in window if v >= 0.5 * max(week_max, 1)) / len(window)
+        if week_max > 0 and window
+        else 0.0
     )
-
-    ups = 0
-    total = 0
-    for i in range(n - active + 1, n):
-        if cleaned[i - 1] > 0:
-            total += 1
-            if cleaned[i] >= cleaned[i - 1]:
-                ups += 1
-    consistency = ups / total if total else 0.0
 
     young = 1.0 if age <= 4 else 0.0
 
@@ -171,8 +169,7 @@ def game_features(game):
         log_session,
         log_age,
         jump,
-        float(sustained),
-        consistency,
+        sustained,
         young,
     )
 
